@@ -147,6 +147,8 @@ nav.bottom button.active .ic{transform:translateY(-1px) scale(1.08)}
     <button class="arrow" id="nextMonth" aria-label="Próximo mês">›</button>
   </div>
 
+  <div id="budgetAlert" style="display:none;margin-top:14px;padding:14px 16px;border:1px solid #fff;border-radius:14px;background:#1a1a1a;color:#fff;font-size:14px;line-height:1.5"></div>
+
   <!-- DASHBOARD -->
   <main class="view active" id="view-dashboard">
     <div class="grid cards">
@@ -234,8 +236,12 @@ nav.bottom button.active .ic{transform:translateY(-1px) scale(1.08)}
           <div><label for="salaryInput">Salário líquido (R$)</label><input id="salaryInput" type="text" inputmode="decimal" placeholder="0,00"></div>
           <div><label for="salaryDayInput">Dia do pagamento</label><input id="salaryDayInput" type="number" min="1" max="31" placeholder="Ex.: 5"></div>
         </div>
-        <button class="btn" id="saveSettings">Salvar salário</button>
-        <p class="hint">Com o salário salvo, o dashboard mostra quanto sobra depois das contas fixas e das despesas do mês.</p>
+        <div><label for="limitInput">Limite de gastos do mês (R$)</label><input id="limitInput" type="text" inputmode="decimal" placeholder="Ex.: 1.400,00"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn" id="saveSettings">Salvar salário e limite</button>
+          <button class="btn ghost" id="notifyBtn">Ativar notificações</button>
+        </div>
+        <p class="hint">Com o salário salvo, o dashboard mostra quanto sobra depois das contas fixas e das despesas do mês. Se deixar o limite vazio, uso o salário como limite. Ao passar de 80% do limite, e de novo ao ultrapassar, o app te avisa para ter cuidado.</p>
       </div>
     </div>
     <section class="section">
@@ -567,6 +573,30 @@ function renderInstallments(){
   }).join("");
 }
 
+/* ---------- alerta de limite ---------- */
+function checkBudget(desTotal,billsTotal){
+  const limit=state.settings.limit>0?state.settings.limit:state.settings.salary;
+  const box=$("#budgetAlert");if(!box)return;
+  if(!limit){box.style.display="none";return;}
+  const spent=desTotal+billsTotal;
+  const pct=Math.round(spent/limit*100);
+  const level=pct>=100?2:pct>=80?1:0;
+  if(!level){box.style.display="none";return;}
+  const msg=level===2
+    ?"⚠ Cuidado: você ultrapassou o limite do mês. Já foram "+fmt(spent)+" de "+fmt(limit)+" ("+pct+"%)."
+    :"⚠ Cuidado: você está perto do limite do mês. Já foram "+fmt(spent)+" de "+fmt(limit)+" ("+pct+"%), restam "+fmt(limit-spent)+".";
+  box.textContent=msg;box.style.display="block";
+  const key=viewKey()+"-"+level;
+  state.settings.notified=state.settings.notified||{};
+  if(!state.settings.notified[key]){
+    state.settings.notified[key]=1;save();
+    if("Notification" in window&&Notification.permission==="granted"){
+      try{new Notification("Assistente Financeiro",{body:msg});}catch(e){}
+    }
+    toast(msg);
+  }
+}
+
 /* ---------- render ---------- */
 function render(){
   $("#monthLabel").textContent=MONTHS[view.m-1]+" de "+view.y;
@@ -592,6 +622,7 @@ function render(){
     animateValue($("#cSobra"),state.settings.salary-billsTotal-sum(des));
     $("#cSobraSub").textContent="salário "+fmt(state.settings.salary)+(state.settings.salaryDay?" (dia "+state.settings.salaryDay+")":"")+" − contas "+fmt(billsTotal)+" − despesas "+fmt(sum(des));
   }else $("#salaryCard").style.display="none";
+  checkBudget(sum(des),billsTotal);
 
   /* gráfico por categoria */
   const byCat={};
@@ -885,6 +916,8 @@ $("#saveSettings").addEventListener("click",()=>{
   state.settings.salary=parseMoney($("#salaryInput").value);
   const d=parseInt($("#salaryDayInput").value);
   state.settings.salaryDay=isNaN(d)?null:Math.min(31,Math.max(1,d));
+  state.settings.limit=parseMoney($("#limitInput").value);
+  state.settings.notified={};
   save();render();toast("Salário salvo.");
 });
 $("#exportBtn").addEventListener("click",()=>{
@@ -905,6 +938,11 @@ $("#importFile").addEventListener("change",e=>{
   }).catch(()=>toast("Arquivo de backup inválido."));
   e.target.value="";
 });
+$("#notifyBtn").addEventListener("click",async()=>{
+  if(!("Notification" in window)){toast("Este navegador não suporta notificações.");return;}
+  const perm=await Notification.requestPermission();
+  toast(perm==="granted"?"Notificações ativadas. Te aviso perto do limite.":"Notificações não autorizadas — o aviso continua aparecendo dentro do app.");
+});
 $("#saveSync").addEventListener("click",()=>{
   state.sync.url=$("#syncUrl").value.trim();
   state.sync.token=$("#syncToken").value.trim();
@@ -919,6 +957,7 @@ $("#flushSyncBtn").addEventListener("click",()=>{
 function initSettings(){
   $("#salaryInput").value=state.settings.salary?centsToInput(state.settings.salary):"";
   $("#salaryDayInput").value=state.settings.salaryDay||"";
+  $("#limitInput").value=state.settings.limit?centsToInput(state.settings.limit):"";
   $("#syncUrl").value=state.sync.url||"";
   $("#syncToken").value=state.sync.token||"";
   syncStatus();
