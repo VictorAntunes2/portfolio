@@ -491,7 +491,7 @@ async function pullSync(){
     }
     if(added){save();render();toast(added+" lançamento(s) sincronizado(s) da planilha.");}
     else{save();render();}
-    state.sync.lastSync=new Date().toLocaleString("pt-BR");save();syncStatus();
+    state.sync.lastSync=new Date().toLocaleString("pt-BR");save();syncStatus("Planilha conectada. "+data.lancamentos.length+" lançamento(s) na planilha, "+added+" novo(s) baixado(s) agora.");
   }catch(e){syncStatus("Erro ao baixar da planilha: "+(e&&e.message?e.message:e));}
   finally{pulling=false;}
 }
