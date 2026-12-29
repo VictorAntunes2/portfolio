@@ -294,6 +294,15 @@ nav.bottom button.active .ic{transform:translateY(-1px) scale(1.08)}
         <div><div class="t">Vale para o próprio mês</div><div class="d" id="txOwnDesc">Desligado: conta para o mês seguinte.</div></div>
         <span class="switch"><input type="checkbox" id="txOwn"><span class="track"></span></span>
       </div>
+      <div class="switch-row" style="margin-top:0" id="txParceladoRow">
+        <div><div class="t">Parcelado</div><div class="d">Divide o valor total em parcelas mensais.</div></div>
+        <span class="switch"><input type="checkbox" id="txParcelado"><span class="track"></span></span>
+      </div>
+      <div id="txParcelasWrap" style="display:none">
+        <label for="txParcelas">Número de parcelas</label>
+        <input id="txParcelas" type="number" min="2" max="60" step="1" inputmode="numeric" placeholder="Ex.: 2">
+        <p class="hint" id="txParcelasDesc" style="margin:8px 0 0"></p>
+      </div>
     </div>
     <div class="modal-actions">
       <button class="btn ghost" id="txCancel">Cancelar</button>
@@ -367,7 +376,8 @@ const txInView=tx=>{const c=compOf(tx);return c.y===view.y&&c.m===view.m;};
 function brDate(iso){const[y,m,d]=iso.split("-");return d+"/"+m+"/"+y;}
 function payloadOf(tx){
   const c=compOf(tx);
-  const day=tx.date.split("-")[2];
+  const lastDay=new Date(c.y,c.m,0).getDate();
+  const day=String(Math.min(parseInt(tx.date.split("-")[2],10),lastDay)).padStart(2,"0");
   const compIso=c.y+"-"+String(c.m).padStart(2,"0")+"-"+day;
   return {
     dataCompetencia:brDate(compIso),
@@ -375,7 +385,7 @@ function payloadOf(tx){
     categoria:tx.category,
     tipo:tx.type==="receita"?"Receita":"Despesa",
     valor:tx.amount/100,
-    observacao:"Competência: "+MONTHS[c.m-1]+"/"+c.y+" (lançado em "+brDate(tx.date)+")"
+    observacao:"Competência: "+MONTHS[c.m-1]+"/"+c.y+" (lançado em "+brDate(tx.launchDate||tx.date)+")"
   };
 }
 const queueKey=l=>[l.dataCompetencia,l.descricao.toLowerCase(),Number(l.valor).toFixed(2),l.tipo.toLowerCase()].join("|");
@@ -403,6 +413,9 @@ async function flushSync(){
     state.sync.queue=state.sync.queue.filter(x=>!sent.has(queueKey(x)));
     state.sync.lastSync=new Date().toLocaleString("pt-BR");
     save();syncStatus();
+    flushing=false;
+    if(state.sync.queue.length)flushSync();
+    return;
   }catch(e){
     syncStatus("Sem conexão agora — "+state.sync.queue.length+" lançamento(s) na fila, tento de novo ao abrir o app.");
   }finally{flushing=false;}
@@ -536,7 +549,7 @@ function compLabel(tx){
   return "vale para "+MONTHS_SHORT[c.m-1]+"/"+String(c.y).slice(2)+(tx.ownMonth?" (próprio mês)":" (mês seguinte)");
 }
 function txItem(tx){
-  const [y,m,d]=tx.date.split("-");
+  const [y,m,d]=(tx.launchDate||tx.date).split("-");
   return `<div class="item">
     <div class="dot">${CAT_ICON[tx.category]||"•"}</div>
     <div class="main"><strong>${esc(tx.description)}</strong>
@@ -639,6 +652,38 @@ function updateOwnDesc(){
 $("#quickOwn").addEventListener("change",updateOwnDesc);
 $("#txOwn").addEventListener("change",updateOwnDesc);
 $("#txDate").addEventListener("change",updateOwnDesc);
+$("#txParcelado").addEventListener("change",updateParcelasUI);
+$("#txParcelas").addEventListener("input",updateParcelasUI);
+$("#txAmount").addEventListener("input",updateParcelasUI);
+$("#txOwn").addEventListener("change",updateParcelasUI);
+$("#txDate").addEventListener("change",updateParcelasUI);
+
+/* ---------- parcelas ---------- */
+function addMonthsIso(iso,n){
+  const[y,m,d]=iso.split("-").map(Number);
+  let cy=y,cm=m+n;
+  while(cm>12){cm-=12;cy++;}
+  const lastDay=new Date(cy,cm,0).getDate();
+  return cy+"-"+String(cm).padStart(2,"0")+"-"+String(Math.min(d,lastDay)).padStart(2,"0");
+}
+function splitInstallments(total,n){
+  const base=Math.floor(total/n),parts=Array(n).fill(base);
+  parts[n-1]+=total-base*n; /* centavos de ajuste na última */
+  return parts;
+}
+function updateParcelasUI(){
+  const on=$("#txParcelado").checked&&!editingTx;
+  $("#txParcelasWrap").style.display=on?"block":"none";
+  if(!on)return;
+  const total=parseMoney($("#txAmount").value);
+  const n=Math.min(60,Math.max(2,parseInt($("#txParcelas").value,10)||2));
+  const date=$("#txDate").value||isoToday();
+  const c=compOf({date,ownMonth:$("#txOwn").checked});
+  const parts=splitInstallments(total,n);
+  $("#txParcelasDesc").textContent=total
+    ? n+"x de "+fmt(parts[0])+(parts[n-1]!==parts[0]?" (última de "+fmt(parts[n-1])+")":"")+", a partir de "+MONTHS[c.m-1]+" de "+c.y+"."
+    : "Informe o valor total acima para ver o valor de cada parcela.";
+}
 
 /* ---------- modal lançamento ---------- */
 let editingTx=null,txType="despesa";
@@ -653,7 +698,10 @@ function openTxModal(tx){
   $("#txCat").value=tx?tx.category:"Outros";
   $("#txDate").value=tx?tx.date:isoToday();
   $("#txOwn").checked=tx?!!tx.ownMonth:false;
-  updateOwnDesc();
+  $("#txParcelado").checked=false;
+  $("#txParcelas").value=2;
+  $("#txParceladoRow").style.display=tx?"none":"";
+  updateOwnDesc();updateParcelasUI();
   $("#txModalBg").classList.add("open");
 }
 $("#fab").addEventListener("click",()=>openTxModal(null));
@@ -662,11 +710,22 @@ $("#txSave").addEventListener("click",()=>{
   const description=$("#txDesc").value.trim(),amount=parseMoney($("#txAmount").value);
   if(!description||!amount){toast("Preencha descrição e valor.");return;}
   const data={description,amount,type:txType,category:$("#txCat").value,date:$("#txDate").value||isoToday(),ownMonth:$("#txOwn").checked};
-  if(editingTx){const t=state.transactions.find(x=>x.id===editingTx);Object.assign(t,data);save();render();enqueueTx(t);}
-  else addTx(data);
-  $("#txModalBg").classList.remove("open");
   const c=compOf(data);
-  toast("Salvo: vale para "+MONTHS[c.m-1]+" de "+c.y);
+  if(editingTx){const t=state.transactions.find(x=>x.id===editingTx);Object.assign(t,data);save();render();enqueueTx(t);
+    toast("Salvo: vale para "+MONTHS[c.m-1]+" de "+c.y);}
+  else if($("#txParcelado").checked){
+    const n=Math.min(60,Math.max(2,parseInt($("#txParcelas").value,10)||0));
+    if(!n||n<2){toast("Informe o número de parcelas (mínimo 2).");return;}
+    const parts=splitInstallments(amount,n);
+    parts.forEach((part,i)=>{
+      addTx({...data,amount:part,description:description+" ("+(i+1)+"/"+n+")",
+        date:addMonthsIso(data.date,i),launchDate:data.date,
+        installment:{index:i+1,total:n,totalAmount:amount}});
+    });
+    toast("Salvo em "+n+"x: primeira parcela em "+MONTHS[c.m-1]+" de "+c.y);
+  }
+  else{addTx(data);toast("Salvo: vale para "+MONTHS[c.m-1]+" de "+c.y);}
+  $("#txModalBg").classList.remove("open");
 });
 
 /* ---------- modal conta ---------- */
