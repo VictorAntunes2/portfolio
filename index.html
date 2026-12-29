@@ -118,6 +118,12 @@
   .pv-stock td{padding:10px 2px;border-bottom:1px solid #e7e7e9}
   .pv-stock td:last-child{text-align:right;font-weight:500;color:#111}
   .pv-stock .low{color:#d96c2c;font-weight:600}
+  .pv-fin{background:#000;color:#fff}
+  .pv-fin .bal{font-size:1.5rem;font-weight:700;letter-spacing:-.02em;margin:2px 0 4px}
+  .pv-fin .lbl{color:#a3a3a3;font-size:.68rem;text-transform:uppercase;letter-spacing:.08em}
+  .pv-fin .chart{display:flex;align-items:flex-end;gap:10px;height:74px;margin-top:16px}
+  .pv-fin .chart i{flex:1;border-radius:5px 5px 0 0}
+  .pv-fin .row{display:flex;justify-content:space-between;color:#d4d4d4;margin-top:12px;font-size:.75rem}
 
   /* ---------- about / tech / services ---------- */
   .more{padding:110px 0 40px}
@@ -268,9 +274,45 @@
   <main>
   <section class="work wrap" id="projetos" aria-label="Meus projetos">
     <h2>Meus projetos</h2>
-    <p class="sub">Cinco projetos publicados, com o código aberto no GitHub.</p>
+    <p class="sub">Seis projetos publicados, com o código aberto no GitHub — um deles com demonstração pública pra testar.</p>
 
     <div class="cards">
+
+      <article class="card">
+        <div class="preview" aria-hidden="true">
+          <div class="pv pv-fin">
+            <div class="lbl">Saldo do mês</div>
+            <div class="bal">R$ 1.842,10</div>
+            <div class="chart">
+              <i style="height:34px;background:#404040"></i>
+              <i style="height:52px;background:#737373"></i>
+              <i style="height:44px;background:#a3a3a3"></i>
+              <i style="height:66px;background:#d4d4d4"></i>
+              <i style="height:58px;background:#fff"></i>
+            </div>
+            <div class="row"><span>Notebook: 1 de 4 pagas</span><span>demo</span></div>
+          </div>
+        </div>
+        <h3><a href="https://victorantunes2.github.io/portfolio/assistente-financeiro-demo/" target="_blank" rel="noopener">Assistente Financeiro</a></h3>
+        <p class="desc">
+          App web instalável (PWA) que eu uso pra organizar meu dinheiro: dashboard do
+          mês, lançamento rápido por texto, contas com vencimento, gráficos em barras,
+          rosca ou linha e <strong>controle de parcelas</strong> — concluo cada parcela
+          e ela sai do saldo dos meses seguintes. A regra que deu origem a ele: o que
+          lanço num mês <strong>conta para o mês seguinte</strong>, pra eu já enxergar
+          o próximo mês antes dele começar. Na minha versão pessoal, cada lançamento
+          ainda sincroniza com uma planilha do Google Sheets via Apps Script.
+          A demonstração pública roda com <strong>dados fictícios</strong> — dá pra
+          testar tudo sem tocar em dado real nenhum.
+        </p>
+        <div class="foot">
+          <a href="https://victorantunes2.github.io/portfolio/assistente-financeiro-demo/" target="_blank" rel="noopener">Testar a demonstração</a>
+          <a href="https://github.com/VictorAntunes2/portfolio/tree/main/assistente-financeiro-demo" target="_blank" rel="noopener" aria-label="Assistente Financeiro no GitHub">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+            GitHub
+          </a>
+        </div>
+      </article>
 
       <article class="card">
         <div class="preview" aria-hidden="true">
