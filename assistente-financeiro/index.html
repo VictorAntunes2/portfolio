@@ -1040,6 +1040,8 @@ render();
 importPlanilhaParams();
 flushSync();
 pullSync().then(()=>pushFixas());
+setInterval(()=>{if(document.visibilityState==="visible")pullSync();},30000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")pullSync();});
 
 /* ---------- PWA: service worker + instalar ---------- */
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
