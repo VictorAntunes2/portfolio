@@ -224,6 +224,20 @@ nav.bottom button.active .ic{transform:translateY(-1px) scale(1.08)}
   <main class="view" id="view-contas">
     <div class="section-head"><h2>Contas e vencimentos</h2><button class="btn small" id="newBillBtn">+ Nova conta</button></div>
     <div class="panel"><div class="list" id="billList"></div></div>
+    <section class="section">
+      <div class="section-head"><h2>Rendas fixas</h2></div>
+      <div class="panel">
+        <div class="list" id="incomeList"></div>
+        <div class="form-grid" style="margin-top:14px">
+          <div class="form-2">
+            <div><label for="incName">Nome</label><input id="incName" type="text" placeholder="Ex.: Salário"></div>
+            <div><label for="incAmount">Valor mensal (R$)</label><input id="incAmount" type="text" inputmode="decimal" placeholder="0,00"></div>
+          </div>
+          <button class="btn" id="addIncome">Adicionar renda fixa</button>
+          <p class="hint">Renda fixa entra nas receitas de todo mês automaticamente, sem precisar lançar de novo.</p>
+        </div>
+      </div>
+    </section>
     <p class="hint" style="margin-top:12px">Marque como paga no mês selecionado. Contas vencidas ou vencendo em até 3 dias ficam destacadas.</p>
   </main>
 
@@ -358,8 +372,8 @@ const MONTHS_SHORT=["jan","fev","mar","abr","mai","jun","jul","ago","set","out",
 
 let state=load();
 function load(){
-  try{const s=JSON.parse(localStorage.getItem(LS_KEY));if(s&&Array.isArray(s.transactions)){s.sync=s.sync||{url:"",token:"",queue:[],lastSync:null};s.sync.queue=s.sync.queue||[];return s;}}catch(e){}
-  return {transactions:[],bills:[],settings:{salary:0,salaryDay:null},chartType:"barras",sync:{url:"",token:"",queue:[],lastSync:null}};
+  try{const s=JSON.parse(localStorage.getItem(LS_KEY));if(s&&Array.isArray(s.transactions)){s.sync=s.sync||{url:"",token:"",queue:[],lastSync:null};s.sync.queue=s.sync.queue||[];s.incomes=s.incomes||[];return s;}}catch(e){}
+  return {transactions:[],bills:[],incomes:[],settings:{salary:0,salaryDay:null},chartType:"barras",sync:{url:"",token:"",queue:[],lastSync:null}};
 }
 function save(){localStorage.setItem(LS_KEY,JSON.stringify(state));}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -608,12 +622,13 @@ function render(){
   const pending=txs.filter(t=>!t.done); /* parcela concluída sai do saldo pendente */
   const rec=pending.filter(t=>t.type==="receita"),des=pending.filter(t=>t.type==="despesa");
   const sum=a=>a.reduce((x,t)=>x+t.amount,0);
-  animateValue($("#cSaldo"),sum(rec)-sum(des));
-  animateValue($("#cReceitas"),sum(rec));
+  const incomesTotal=(state.incomes||[]).reduce((a,i)=>a+i.amount,0);
+  animateValue($("#cSaldo"),sum(rec)+incomesTotal-sum(des));
+  animateValue($("#cReceitas"),sum(rec)+incomesTotal);
   animateValue($("#cDespesas"),sum(des));
   const doneCount=txs.length-pending.length;
   $("#cSaldoSub").textContent="receitas − despesas pendentes"+(doneCount?" · "+doneCount+" concluída(s) fora do saldo":"");
-  $("#cReceitasSub").textContent=rec.length+(rec.length===1?" lançamento pendente":" lançamentos pendentes");
+  $("#cReceitasSub").textContent=rec.length+(rec.length===1?" lançamento":" lançamentos")+(incomesTotal?" + "+fmt(incomesTotal)+" de rendas fixas":"");
   $("#cDespesasSub").textContent=des.length+(des.length===1?" lançamento pendente":" lançamentos pendentes");
 
   const billsTotal=state.bills.reduce((a,b)=>a+b.amount,0);
@@ -623,6 +638,7 @@ function render(){
     $("#cSobraSub").textContent="salário "+fmt(state.settings.salary)+(state.settings.salaryDay?" (dia "+state.settings.salaryDay+")":"")+" − contas "+fmt(billsTotal)+" − despesas "+fmt(sum(des));
   }else $("#salaryCard").style.display="none";
   checkBudget(sum(des),billsTotal);
+  renderIncomes();
 
   /* gráfico por categoria */
   const byCat={};
@@ -714,6 +730,12 @@ function billItem(b,compact){
     ${compact?"":`<button class="icon-btn" data-edit-bill="${b.id}" aria-label="Editar">✎</button>
     <button class="icon-btn" data-del-bill="${b.id}" aria-label="Excluir">✕</button>`}
   </div>`;
+}
+function renderIncomes(){
+  const list=$("#incomeList");if(!list)return;
+  const inc=state.incomes||[];
+  list.innerHTML=inc.length?inc.map(i=>`<div class="item"><div class="dot">R$</div><div class="main"><strong>${esc(i.name)}</strong><span>todo mês · ${fmt(i.amount)}</span></div><button class="icon-btn" data-del-income="${i.id}" aria-label="Excluir">✕</button></div>`).join("")
+    :`<p class="hint" style="margin:0">Nenhuma renda fixa ainda. Adicione seu salário ou outra renda que cai todo mês.</p>`;
 }
 function renderBills(){
   const sorted=[...state.bills].sort((a,b)=>a.dueDay-b.dueDay);
@@ -912,6 +934,17 @@ $("#filterType").addEventListener("change",render);
 $$("#chartSeg button").forEach(b=>b.addEventListener("click",()=>{state.chartType=b.dataset.chart;save();render();}));
 
 /* ---------- ajustes / backup ---------- */
+$("#addIncome").addEventListener("click",()=>{
+  const name=$("#incName").value.trim(),amount=parseMoney($("#incAmount").value);
+  if(!name||!amount){toast("Preencha nome e valor da renda fixa.");return;}
+  state.incomes=state.incomes||[];state.incomes.push({id:uid(),name,amount});
+  $("#incName").value="";$("#incAmount").value="";
+  save();render();toast("Renda fixa adicionada.");
+});
+document.addEventListener("click",e=>{
+  const el=e.target.closest("[data-del-income]");if(!el)return;
+  if(confirm("Excluir esta renda fixa?")){state.incomes=state.incomes.filter(i=>i.id!==el.dataset.delIncome);save();render();toast("Renda fixa excluída.");}
+});
 $("#saveSettings").addEventListener("click",()=>{
   state.settings.salary=parseMoney($("#salaryInput").value);
   const d=parseInt($("#salaryDayInput").value);
