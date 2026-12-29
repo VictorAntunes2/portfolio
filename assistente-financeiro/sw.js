@@ -1,4 +1,4 @@
-const CACHE = "assistente-financeiro-v2";
+const CACHE = "assistente-financeiro-v3";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./icons/icon.svg", "./icons/icon-maskable.svg"];
 
 self.addEventListener("install", (e) => {
