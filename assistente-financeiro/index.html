@@ -461,7 +461,7 @@ async function pullSync(){
     const sep=state.sync.url.includes("?")?"&":"?";
     const r=await fetch(state.sync.url+sep+"token="+encodeURIComponent(state.sync.token));
     const data=await r.json();
-    if(!data||!data.ok||!Array.isArray(data.lancamentos))return;
+    if(!data||!data.ok||!Array.isArray(data.lancamentos)){syncStatus("Erro ao baixar da planilha: "+JSON.stringify(data).slice(0,120));return;}
     const have=new Set(state.transactions.map(tx=>queueKey(payloadOf(tx))));
     let added=0;
     for(const l of data.lancamentos){
@@ -492,7 +492,7 @@ async function pullSync(){
     if(added){save();render();toast(added+" lançamento(s) sincronizado(s) da planilha.");}
     else{save();render();}
     state.sync.lastSync=new Date().toLocaleString("pt-BR");save();syncStatus();
-  }catch(e){/* offline ou script antigo: tenta de novo ao abrir */}
+  }catch(e){syncStatus("Erro ao baixar da planilha: "+(e&&e.message?e.message:e));}
   finally{pulling=false;}
 }
 
