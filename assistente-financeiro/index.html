@@ -459,7 +459,9 @@ async function pullSync(){
   pulling=true;
   try{
     const sep=state.sync.url.includes("?")?"&":"?";
-    const r=await fetch(state.sync.url+sep+"token="+encodeURIComponent(state.sync.token));
+    syncStatus("Baixando lançamentos da planilha…");
+    const ctl=new AbortController();setTimeout(()=>ctl.abort(),20000);
+    const r=await fetch(state.sync.url+sep+"token="+encodeURIComponent(state.sync.token)+"&_="+Date.now(),{signal:ctl.signal,cache:"no-store"});
     const data=await r.json();
     if(!data||!data.ok||!Array.isArray(data.lancamentos)){syncStatus("Erro ao baixar da planilha: "+JSON.stringify(data).slice(0,120));return;}
     const have=new Set(state.transactions.map(tx=>queueKey(payloadOf(tx))));
