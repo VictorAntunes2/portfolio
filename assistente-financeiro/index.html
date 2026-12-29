@@ -229,6 +229,21 @@ nav.bottom button.active .ic{transform:translateY(-1px) scale(1.08)}
       </div>
     </div>
     <section class="section">
+      <div class="section-head"><h2>Planilha (Google Sheets)</h2></div>
+      <div class="panel">
+        <div class="form-grid">
+          <p class="hint" style="margin:0">Cole aqui a URL do Apps Script (termina em <strong>/exec</strong>) e o token. Cada lançamento salvo cai direto na aba <strong>Lançamentos</strong> da planilha, já no mês de competência.</p>
+          <div><label for="syncUrl">URL da planilha (Apps Script)</label><input id="syncUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"></div>
+          <div><label for="syncToken">Token</label><input id="syncToken" type="text" placeholder="af-..."></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn" id="saveSync">Salvar conexão</button>
+            <button class="btn ghost" id="flushSyncBtn">Enviar pendentes agora</button>
+          </div>
+          <p class="hint" id="syncStatus" style="margin:0">Sincronização não configurada.</p>
+        </div>
+      </div>
+    </section>
+    <section class="section">
       <div class="section-head"><h2>Backup dos dados</h2></div>
       <div class="panel">
         <p class="hint" style="margin:0 0 14px">Os dados ficam salvos <strong>neste aparelho</strong>. Exporte um backup para guardar ou levar para outro aparelho (celular ↔ PC).</p>
@@ -318,8 +333,8 @@ const MONTHS_SHORT=["jan","fev","mar","abr","mai","jun","jul","ago","set","out",
 
 let state=load();
 function load(){
-  try{const s=JSON.parse(localStorage.getItem(LS_KEY));if(s&&Array.isArray(s.transactions))return s;}catch(e){}
-  return {transactions:[],bills:[],settings:{salary:0,salaryDay:null},chartType:"barras"};
+  try{const s=JSON.parse(localStorage.getItem(LS_KEY));if(s&&Array.isArray(s.transactions)){s.sync=s.sync||{url:"",token:"",queue:[],lastSync:null};s.sync.queue=s.sync.queue||[];return s;}}catch(e){}
+  return {transactions:[],bills:[],settings:{salary:0,salaryDay:null},chartType:"barras",sync:{url:"",token:"",queue:[],lastSync:null}};
 }
 function save(){localStorage.setItem(LS_KEY,JSON.stringify(state));}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -346,6 +361,53 @@ if(view.m>12){view.m=1;view.y++;}
 const viewKey=()=>view.y+"-"+String(view.m).padStart(2,"0");
 function shiftMonth(d){view.m+=d;if(view.m>12){view.m=1;view.y++;}if(view.m<1){view.m=12;view.y--;}render();}
 const txInView=tx=>{const c=compOf(tx);return c.y===view.y&&c.m===view.m;};
+
+
+/* ---------- sincronização com a planilha (Apps Script) ---------- */
+function brDate(iso){const[y,m,d]=iso.split("-");return d+"/"+m+"/"+y;}
+function payloadOf(tx){
+  const c=compOf(tx);
+  const day=tx.date.split("-")[2];
+  const compIso=c.y+"-"+String(c.m).padStart(2,"0")+"-"+day;
+  return {
+    dataCompetencia:brDate(compIso),
+    descricao:tx.description,
+    categoria:tx.category,
+    tipo:tx.type==="receita"?"Receita":"Despesa",
+    valor:tx.amount/100,
+    observacao:"Competência: "+MONTHS[c.m-1]+"/"+c.y+" (lançado em "+brDate(tx.date)+")"
+  };
+}
+const queueKey=l=>[l.dataCompetencia,l.descricao.toLowerCase(),Number(l.valor).toFixed(2),l.tipo.toLowerCase()].join("|");
+function syncStatus(msg){
+  const el=$("#syncStatus");if(!el)return;
+  const q=state.sync.queue.length;
+  el.textContent=msg||(!state.sync.url?"Sincronização não configurada. Cole a URL e o token acima.":
+    q? q+" lançamento(s) aguardando envio para a planilha.":
+    "Planilha conectada. Tudo enviado"+(state.sync.lastSync?" (último envio: "+state.sync.lastSync+")":"")+".");
+}
+function enqueueTx(tx){
+  const l=payloadOf(tx),k=queueKey(l);
+  if(!state.sync.queue.some(x=>queueKey(x)===k))state.sync.queue.push(l);
+  save();syncStatus();flushSync();
+}
+let flushing=false;
+async function flushSync(){
+  if(flushing||!state.sync.url||!state.sync.token||!state.sync.queue.length){syncStatus();return;}
+  flushing=true;syncStatus("Enviando para a planilha…");
+  const batch=state.sync.queue.slice();
+  try{
+    await fetch(state.sync.url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},
+      body:JSON.stringify({token:state.sync.token,lancamentos:batch})});
+    const sent=new Set(batch.map(queueKey));
+    state.sync.queue=state.sync.queue.filter(x=>!sent.has(queueKey(x)));
+    state.sync.lastSync=new Date().toLocaleString("pt-BR");
+    save();syncStatus();
+  }catch(e){
+    syncStatus("Sem conexão agora — "+state.sync.queue.length+" lançamento(s) na fila, tento de novo ao abrir o app.");
+  }finally{flushing=false;}
+}
+window.addEventListener("online",flushSync);
 
 let toastTimer;
 function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2600);}
@@ -548,7 +610,7 @@ function parseQuick(text){
   return{amount,description:desc||(receita?"Receita":"Despesa"),type:receita?"receita":"despesa",category:guessCategory(text)};
 }
 function isoToday(){return today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0")+"-"+String(today.getDate()).padStart(2,"0");}
-function addTx(tx){state.transactions.push({id:uid(),...tx});save();render();}
+function addTx(tx){const t={id:uid(),...tx};state.transactions.push(t);save();render();enqueueTx(t);}
 $("#quickAdd").addEventListener("click",()=>{
   const v=$("#quickInput").value.trim();if(!v)return;
   const p=parseQuick(v);
@@ -600,7 +662,7 @@ $("#txSave").addEventListener("click",()=>{
   const description=$("#txDesc").value.trim(),amount=parseMoney($("#txAmount").value);
   if(!description||!amount){toast("Preencha descrição e valor.");return;}
   const data={description,amount,type:txType,category:$("#txCat").value,date:$("#txDate").value||isoToday(),ownMonth:$("#txOwn").checked};
-  if(editingTx){const t=state.transactions.find(x=>x.id===editingTx);Object.assign(t,data);save();render();}
+  if(editingTx){const t=state.transactions.find(x=>x.id===editingTx);Object.assign(t,data);save();render();enqueueTx(t);}
   else addTx(data);
   $("#txModalBg").classList.remove("open");
   const c=compOf(data);
@@ -666,7 +728,7 @@ $("#saveSettings").addEventListener("click",()=>{
   save();render();toast("Salário salvo.");
 });
 $("#exportBtn").addEventListener("click",()=>{
-  const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
+  const copy=JSON.parse(JSON.stringify(state));if(copy.sync)copy.sync={queue:[]};const blob=new Blob([JSON.stringify(copy,null,2)],{type:"application/json"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);
   a.download="assistente-financeiro-backup.json";a.click();URL.revokeObjectURL(a.href);
 });
@@ -677,15 +739,29 @@ $("#importFile").addEventListener("change",e=>{
     const s=JSON.parse(txt);
     if(!s||!Array.isArray(s.transactions))throw new Error("formato");
     if(confirm("Importar backup? Isso substitui os dados atuais deste aparelho.")){
-      state={transactions:s.transactions,bills:s.bills||[],settings:s.settings||{salary:0,salaryDay:null},chartType:s.chartType||"barras"};
+      const keepSync=state.sync;state={transactions:s.transactions,bills:s.bills||[],settings:s.settings||{salary:0,salaryDay:null},chartType:s.chartType||"barras",sync:keepSync};
       save();initSettings();render();toast("Backup importado.");
     }
   }).catch(()=>toast("Arquivo de backup inválido."));
   e.target.value="";
 });
+$("#saveSync").addEventListener("click",()=>{
+  state.sync.url=$("#syncUrl").value.trim();
+  state.sync.token=$("#syncToken").value.trim();
+  save();syncStatus();toast("Conexão com a planilha salva.");
+  flushSync();
+});
+$("#flushSyncBtn").addEventListener("click",()=>{
+  if(!state.sync.url||!state.sync.token){toast("Cole a URL e o token primeiro.");return;}
+  if(!state.sync.queue.length){toast("Nada pendente para enviar.");return;}
+  flushSync();
+});
 function initSettings(){
   $("#salaryInput").value=state.settings.salary?centsToInput(state.settings.salary):"";
   $("#salaryDayInput").value=state.settings.salaryDay||"";
+  $("#syncUrl").value=state.sync.url||"";
+  $("#syncToken").value=state.sync.token||"";
+  syncStatus();
 }
 
 /* ---------- init ---------- */
@@ -693,6 +769,7 @@ $("#txCat").innerHTML=CATS.map(c=>`<option>${c}</option>`).join("");
 $("#filterCat").innerHTML='<option value="">Todas as categorias</option>'+CATS.map(c=>`<option>${c}</option>`).join("");
 initSettings();
 render();
+flushSync();
 
 /* ---------- PWA: service worker + instalar ---------- */
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
