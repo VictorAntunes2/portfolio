@@ -481,12 +481,28 @@ async function pullSync(){
       });
       have.add(k);added++;
     }
+    if(Array.isArray(data.fixas)&&data.fixas.length){
+      for(const f of data.fixas){
+        if(f.tipo==="Renda fixa"&&!(state.incomes||[]).some(i=>i.name.toLowerCase()===String(f.nome).toLowerCase()))
+          state.incomes.push({id:uid(),name:f.nome,amount:Math.round(Number(f.valor)*100)});
+        if(f.tipo==="Despesa fixa"&&!(state.bills||[]).some(b=>b.name.toLowerCase()===String(f.nome).toLowerCase()))
+          state.bills.push({id:uid(),name:f.nome,amount:Math.round(Number(f.valor)*100),dueDay:parseInt(f.dia)||1,paidMonths:[]});
+      }
+    }
     if(added){save();render();toast(added+" lançamento(s) sincronizado(s) da planilha.");}
+    else{save();render();}
     state.sync.lastSync=new Date().toLocaleString("pt-BR");save();syncStatus();
   }catch(e){/* offline ou script antigo: tenta de novo ao abrir */}
   finally{pulling=false;}
 }
 
+async function pushFixas(){
+  if(!state.sync.url||!state.sync.token)return;
+  const fixas=[...(state.bills||[]).map(b=>({nome:b.name,valor:b.amount/100,tipo:"Despesa fixa",dia:b.dueDay||""})),
+    ...(state.incomes||[]).map(i=>({nome:i.name,valor:i.amount/100,tipo:"Renda fixa",dia:""}))];
+  try{await fetch(state.sync.url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},
+    body:JSON.stringify({token:state.sync.token,fixas})});}catch(e){}
+}
 let toastTimer;
 function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2600);}
 
@@ -893,7 +909,7 @@ $("#billSave").addEventListener("click",()=>{
   if(!name||!amount){toast("Preencha nome e valor da conta.");return;}
   if(editingBill){Object.assign(state.bills.find(x=>x.id===editingBill),{name,amount,dueDay});}
   else state.bills.push({id:uid(),name,amount,dueDay,paidMonths:[]});
-  save();render();$("#billModalBg").classList.remove("open");toast("Conta salva.");
+  save();render();pushFixas();$("#billModalBg").classList.remove("open");toast("Despesa fixa salva e enviada para a planilha.");
 });
 
 /* ---------- ações nas listas ---------- */
@@ -909,7 +925,7 @@ document.addEventListener("click",e=>{
   else if(el=q("[data-edit-tx]"))openTxModal(state.transactions.find(t=>t.id===el.dataset.editTx));
   else if(el=q("[data-del-tx]")){if(confirm("Excluir este lançamento?")){state.transactions=state.transactions.filter(t=>t.id!==el.dataset.delTx);save();render();toast("Lançamento excluído.");}}
   else if(el=q("[data-edit-bill]"))openBillModal(state.bills.find(b=>b.id===el.dataset.editBill));
-  else if(el=q("[data-del-bill]")){if(confirm("Excluir esta conta?")){state.bills=state.bills.filter(b=>b.id!==el.dataset.delBill);save();render();toast("Conta excluída.");}}
+  else if(el=q("[data-del-bill]")){if(confirm("Excluir esta conta?")){state.bills=state.bills.filter(b=>b.id!==el.dataset.delBill);save();render();pushFixas();toast("Despesa fixa excluída.");}}
   else if(el=q("[data-pay-bill]")){
     const b=state.bills.find(x=>x.id===el.dataset.payBill);b.paidMonths=b.paidMonths||[];
     const k=viewKey(),i=b.paidMonths.indexOf(k);
@@ -939,11 +955,11 @@ $("#addIncome").addEventListener("click",()=>{
   if(!name||!amount){toast("Preencha nome e valor da renda fixa.");return;}
   state.incomes=state.incomes||[];state.incomes.push({id:uid(),name,amount});
   $("#incName").value="";$("#incAmount").value="";
-  save();render();toast("Renda fixa adicionada.");
+  save();render();pushFixas();toast("Renda fixa adicionada e enviada para a planilha.");
 });
 document.addEventListener("click",e=>{
   const el=e.target.closest("[data-del-income]");if(!el)return;
-  if(confirm("Excluir esta renda fixa?")){state.incomes=state.incomes.filter(i=>i.id!==el.dataset.delIncome);save();render();toast("Renda fixa excluída.");}
+  if(confirm("Excluir esta renda fixa?")){state.incomes=state.incomes.filter(i=>i.id!==el.dataset.delIncome);save();render();pushFixas();toast("Renda fixa excluída.");}
 });
 $("#saveSettings").addEventListener("click",()=>{
   state.settings.salary=parseMoney($("#salaryInput").value);
@@ -1022,7 +1038,7 @@ initSettings();
 render();
 importPlanilhaParams();
 flushSync();
-pullSync();
+pullSync().then(()=>pushFixas());
 
 /* ---------- PWA: service worker + instalar ---------- */
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
