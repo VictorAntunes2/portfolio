@@ -430,7 +430,42 @@ async function flushSync(){
     syncStatus("Sem conexão agora — "+state.sync.queue.length+" lançamento(s) na fila, tento de novo ao abrir o app.");
   }finally{flushing=false;}
 }
-window.addEventListener("online",flushSync);
+window.addEventListener("online",()=>{flushSync();pullSync();});
+/* baixa os lançamentos da planilha e mescla sem duplicar,
+   para os mesmos dados aparecerem em todos os aparelhos */
+let pulling=false;
+async function pullSync(){
+  if(pulling||!state.sync.url||!state.sync.token)return;
+  pulling=true;
+  try{
+    const sep=state.sync.url.includes("?")?"&":"?";
+    const r=await fetch(state.sync.url+sep+"token="+encodeURIComponent(state.sync.token));
+    const data=await r.json();
+    if(!data||!data.ok||!Array.isArray(data.lancamentos))return;
+    const have=new Set(state.transactions.map(tx=>queueKey(payloadOf(tx))));
+    let added=0;
+    for(const l of data.lancamentos){
+      const k=queueKey(l);
+      if(have.has(k))continue;
+      const[d,m,y]=String(l.dataCompetencia).split("/");
+      if(!d||!m||!y)continue;
+      state.transactions.push({
+        id:uid(),
+        description:l.descricao,
+        category:CATS.includes(l.categoria)?l.categoria:"Outros",
+        type:String(l.tipo).toLowerCase()==="receita"?"receita":"despesa",
+        amount:Math.round(Number(l.valor)*100),
+        date:y+"-"+m+"-"+d,
+        ownMonth:true,
+        launchDate:y+"-"+m+"-"+d
+      });
+      have.add(k);added++;
+    }
+    if(added){save();render();toast(added+" lançamento(s) sincronizado(s) da planilha.");}
+    state.sync.lastSync=new Date().toLocaleString("pt-BR");save();syncStatus();
+  }catch(e){/* offline ou script antigo: tenta de novo ao abrir */}
+  finally{pulling=false;}
+}
 
 let toastTimer;
 function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2600);}
@@ -874,12 +909,12 @@ $("#saveSync").addEventListener("click",()=>{
   state.sync.url=$("#syncUrl").value.trim();
   state.sync.token=$("#syncToken").value.trim();
   save();syncStatus();toast("Conexão com a planilha salva.");
-  flushSync();
+  flushSync();pullSync();
 });
 $("#flushSyncBtn").addEventListener("click",()=>{
   if(!state.sync.url||!state.sync.token){toast("Cole a URL e o token primeiro.");return;}
-  if(!state.sync.queue.length){toast("Nada pendente para enviar.");return;}
-  flushSync();
+  flushSync();pullSync();
+  toast("Sincronizando com a planilha…");
 });
 function initSettings(){
   $("#salaryInput").value=state.settings.salary?centsToInput(state.settings.salary):"";
@@ -915,6 +950,7 @@ initSettings();
 render();
 importPlanilhaParams();
 flushSync();
+pullSync();
 
 /* ---------- PWA: service worker + instalar ---------- */
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
