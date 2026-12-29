@@ -500,6 +500,7 @@ async function pushFixas(){
   if(!state.sync.url||!state.sync.token)return;
   const fixas=[...(state.bills||[]).map(b=>({nome:b.name,valor:b.amount/100,tipo:"Despesa fixa",dia:b.dueDay||""})),
     ...(state.incomes||[]).map(i=>({nome:i.name,valor:i.amount/100,tipo:"Renda fixa",dia:""}))];
+  if(!fixas.length)return; /* aparelho vazio nunca apaga as fixas da planilha */
   try{await fetch(state.sync.url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},
     body:JSON.stringify({token:state.sync.token,fixas})});}catch(e){}
 }
