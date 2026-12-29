@@ -95,6 +95,10 @@ header.top{display:flex;align-items:center;justify-content:space-between;gap:12p
 .badge{font-size:.7rem;font-weight:650;padding:3px 9px;border-radius:999px;border:1px solid var(--border);color:var(--muted);white-space:nowrap}
 .badge.paid{background:#fff;color:#000;border-color:#fff}
 .badge.late{border-color:#fff;color:#fff;box-shadow:var(--glow)}
+.item.done{opacity:.55}
+.item.done .main strong{text-decoration:line-through}
+.progress{height:6px;background:#262626;border-radius:999px;overflow:hidden;margin-top:7px;max-width:230px}
+.progress i{display:block;height:100%;background:#fff;border-radius:999px;transition:width .4s}
 nav.bottom{position:fixed;left:0;right:0;bottom:0;height:calc(var(--nav-h) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:rgba(10,10,10,.88);backdrop-filter:blur(14px);border-top:1px solid var(--border);display:flex;z-index:40}
 nav.bottom button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--faint);font-size:.72rem;transition:color .15s}
 nav.bottom button .ic{font-size:1.25rem;line-height:1;filter:grayscale(1)}
@@ -186,6 +190,12 @@ nav.bottom button.active .ic{transform:translateY(-1px) scale(1.08)}
     <section class="section">
       <div class="section-head"><h2>Últimos 6 meses</h2></div>
       <div class="panel"><div class="chart-box" id="evoChart"></div><div class="legend" id="evoLegend"></div></div>
+    </section>
+
+    <section class="section" id="installSection" style="display:none">
+      <div class="section-head"><h2>Parcelas</h2></div>
+      <div class="panel"><div class="list" id="dashInstallments"></div></div>
+      <p class="hint" style="margin-top:10px">Parcela concluída sai do saldo pendente dos meses seguintes. Concluir é controle no app — a planilha mantém o registro do lançamento.</p>
     </section>
 
     <section class="section">
@@ -479,6 +489,49 @@ function lineChart(series){ /* series:[{label,points:[{short,value}],color,dash}
 }
 function emptyChart(msg){return `<div class="empty"><div class="big">◈</div>${msg}</div>`;}
 
+/* ---------- parcelas: progresso e conclusão ---------- */
+const isInstallment=tx=>!!(tx.installment&&tx.installment.total>1);
+const instBase=tx=>tx.description.replace(/\s*\(\d+\/\d+\)\s*$/,"");
+function instKey(tx){
+  const i=tx.installment||{};
+  return i.groupId||[instBase(tx).toLowerCase(),tx.launchDate||tx.date,i.totalAmount||"",tx.type].join("|");
+}
+function instProgress(tx){
+  const key=instKey(tx);
+  const members=state.transactions.filter(t=>isInstallment(t)&&instKey(t)===key)
+    .sort((a,b)=>a.installment.index-b.installment.index);
+  const total=Math.max(tx.installment.total,members.length);
+  const paid=members.filter(t=>t.done).length;
+  const pending=members.filter(t=>!t.done);
+  return{members,total,paid,remaining:pending.length,
+    remainingAmount:pending.reduce((a,t)=>a+t.amount,0),next:pending[0]||null};
+}
+function instProgressText(tx){
+  const pr=instProgress(tx);
+  return pr.paid+" de "+pr.total+" pagas"+(pr.remaining
+    ?" · resta"+(pr.remaining>1?"m":"")+" "+pr.remaining+" ("+fmt(pr.remainingAmount)+" pendente)"
+    :" · quitado");
+}
+function renderInstallments(){
+  const seen=new Map();
+  state.transactions.filter(isInstallment).forEach(t=>{const k=instKey(t);if(!seen.has(k))seen.set(k,t);});
+  const groups=[...seen.values()].map(t=>({tx:t,pr:instProgress(t)}))
+    .sort((a,b)=>(a.pr.remaining?0:1)-(b.pr.remaining?0:1));
+  $("#installSection").style.display=groups.length?"":"none";
+  $("#dashInstallments").innerHTML=groups.map(({tx,pr})=>{
+    const pct=pr.total?Math.round(pr.paid/pr.total*100):0;
+    const nextComp=pr.next?compOf(pr.next):null;
+    return `<div class="item ${pr.remaining?"":"done"}">
+      <div class="dot">▦</div>
+      <div class="main"><strong>${esc(instBase(tx))}</strong>
+      <span>${instProgressText(tx)}${pr.next?" · próxima: "+MONTHS_SHORT[nextComp.m-1]+"/"+String(nextComp.y).slice(2):""}</span>
+      <div class="progress"><i style="width:${pct}%"></i></div></div>
+      ${pr.next?`<button class="btn small" data-done-tx="${pr.next.id}">Concluir ${pr.next.installment.index}/${pr.total}</button>`
+               :`<span class="badge paid">Quitado</span>`}
+    </div>`;
+  }).join("");
+}
+
 /* ---------- render ---------- */
 function render(){
   $("#monthLabel").textContent=MONTHS[view.m-1]+" de "+view.y;
@@ -487,13 +540,16 @@ function render(){
   $$("#chartSeg button").forEach(b=>b.classList.toggle("active",b.dataset.chart===state.chartType));
 
   const txs=state.transactions.filter(txInView);
-  const rec=txs.filter(t=>t.type==="receita"),des=txs.filter(t=>t.type==="despesa");
+  const pending=txs.filter(t=>!t.done); /* parcela concluída sai do saldo pendente */
+  const rec=pending.filter(t=>t.type==="receita"),des=pending.filter(t=>t.type==="despesa");
   const sum=a=>a.reduce((x,t)=>x+t.amount,0);
   animateValue($("#cSaldo"),sum(rec)-sum(des));
   animateValue($("#cReceitas"),sum(rec));
   animateValue($("#cDespesas"),sum(des));
-  $("#cReceitasSub").textContent=rec.length+(rec.length===1?" lançamento":" lançamentos");
-  $("#cDespesasSub").textContent=des.length+(des.length===1?" lançamento":" lançamentos");
+  const doneCount=txs.length-pending.length;
+  $("#cSaldoSub").textContent="receitas − despesas pendentes"+(doneCount?" · "+doneCount+" concluída(s) fora do saldo":"");
+  $("#cReceitasSub").textContent=rec.length+(rec.length===1?" lançamento pendente":" lançamentos pendentes");
+  $("#cDespesasSub").textContent=des.length+(des.length===1?" lançamento pendente":" lançamentos pendentes");
 
   const billsTotal=state.bills.reduce((a,b)=>a+b.amount,0);
   if(state.settings.salary>0){
@@ -519,7 +575,7 @@ function render(){
   const months=[];
   for(let i=5;i>=0;i--){let y=view.y,m=view.m-i;while(m<1){m+=12;y--;}months.push({y,m});}
   const evo=months.map(({y,m})=>{
-    const inM=state.transactions.filter(t=>{const c=compOf(t);return c.y===y&&c.m===m;});
+    const inM=state.transactions.filter(t=>!t.done&&(()=>{const c=compOf(t);return c.y===y&&c.m===m;})());
     return{short:MONTHS_SHORT[m-1]+"/"+String(y).slice(2),
       rec:sum(inM.filter(t=>t.type==="receita")),des:sum(inM.filter(t=>t.type==="despesa"))};
   });
@@ -540,6 +596,7 @@ function render(){
   }
 
   renderTxList(txs);
+  renderInstallments();
   renderBills();
   updateOwnDesc();
 }
@@ -550,11 +607,14 @@ function compLabel(tx){
 }
 function txItem(tx){
   const [y,m,d]=(tx.launchDate||tx.date).split("-");
-  return `<div class="item">
+  const inst=isInstallment(tx);
+  return `<div class="item ${tx.done?"done":""}">
     <div class="dot">${CAT_ICON[tx.category]||"•"}</div>
     <div class="main"><strong>${esc(tx.description)}</strong>
-    <span>${esc(tx.category)} · lançado em ${d}/${m}/${y} · ${compLabel(tx)}</span></div>
+    <span>${esc(tx.category)} · lançado em ${d}/${m}/${y} · ${compLabel(tx)}${inst?"<br>"+esc(instBase(tx))+": "+instProgressText(tx):""}${tx.done?" · concluída":""}</span></div>
+    ${tx.done?`<span class="badge paid">Concluída</span>`:""}
     <div class="amt ${tx.type==="receita"?"pos":"neg"}">${tx.type==="receita"?"+":"−"} ${fmt(tx.amount)}</div>
+    ${inst?`<button class="btn ${tx.done?"ghost":""} small" data-done-tx="${tx.id}">${tx.done?"Reabrir":"Concluir"}</button>`:""}
     <button class="icon-btn" data-edit-tx="${tx.id}" aria-label="Editar">✎</button>
     <button class="icon-btn" data-del-tx="${tx.id}" aria-label="Excluir">✕</button>
   </div>`;
@@ -716,11 +776,11 @@ $("#txSave").addEventListener("click",()=>{
   else if($("#txParcelado").checked){
     const n=Math.min(60,Math.max(2,parseInt($("#txParcelas").value,10)||0));
     if(!n||n<2){toast("Informe o número de parcelas (mínimo 2).");return;}
-    const parts=splitInstallments(amount,n);
+    const parts=splitInstallments(amount,n),groupId=uid();
     parts.forEach((part,i)=>{
       addTx({...data,amount:part,description:description+" ("+(i+1)+"/"+n+")",
         date:addMonthsIso(data.date,i),launchDate:data.date,
-        installment:{index:i+1,total:n,totalAmount:amount}});
+        installment:{index:i+1,total:n,totalAmount:amount,groupId}});
     });
     toast("Salvo em "+n+"x: primeira parcela em "+MONTHS[c.m-1]+" de "+c.y);
   }
@@ -752,7 +812,13 @@ $("#billSave").addEventListener("click",()=>{
 document.addEventListener("click",e=>{
   const q=s=>e.target.closest(s);
   let el;
-  if(el=q("[data-edit-tx]"))openTxModal(state.transactions.find(t=>t.id===el.dataset.editTx));
+  if(el=q("[data-done-tx]")){
+    const t=state.transactions.find(x=>x.id===el.dataset.doneTx);
+    t.done=!t.done;t.doneAt=t.done?new Date().toISOString():null;
+    save();render();
+    toast(instBase(t)+": "+instProgressText(t)+(t.done?" · fora do saldo pendente":""));
+  }
+  else if(el=q("[data-edit-tx]"))openTxModal(state.transactions.find(t=>t.id===el.dataset.editTx));
   else if(el=q("[data-del-tx]")){if(confirm("Excluir este lançamento?")){state.transactions=state.transactions.filter(t=>t.id!==el.dataset.delTx);save();render();toast("Lançamento excluído.");}}
   else if(el=q("[data-edit-bill]"))openBillModal(state.bills.find(b=>b.id===el.dataset.editBill));
   else if(el=q("[data-del-bill]")){if(confirm("Excluir esta conta?")){state.bills=state.bills.filter(b=>b.id!==el.dataset.delBill);save();render();toast("Conta excluída.");}}
