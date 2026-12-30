@@ -464,11 +464,15 @@ async function pullSync(){
     const r=await fetch(state.sync.url+sep+"token="+encodeURIComponent(state.sync.token)+"&_="+Date.now(),{signal:ctl.signal,cache:"no-store"});
     const data=await r.json();
     if(!data||!data.ok||!Array.isArray(data.lancamentos)){syncStatus("Erro ao baixar da planilha: "+JSON.stringify(data).slice(0,120));return;}
-    const have=new Set(state.transactions.map(tx=>queueKey(payloadOf(tx))));
+    const have=new Map(state.transactions.map(tx=>[queueKey(payloadOf(tx)),tx]));
     let added=0;
     for(const l of data.lancamentos){
       const k=queueKey(l);
-      if(have.has(k))continue;
+      if(have.has(k)){
+        const tx=have.get(k),[dd,mm,yy]=String(l.dataCompetencia).split("/");
+        if(dd&&mm&&yy&&(tx.date!==yy+"-"+mm+"-"+dd||!tx.ownMonth)){tx.date=yy+"-"+mm+"-"+dd;tx.ownMonth=true;added++;}
+        continue;
+      }
       const[d,m,y]=String(l.dataCompetencia).split("/");
       if(!d||!m||!y)continue;
       state.transactions.push({
@@ -481,7 +485,7 @@ async function pullSync(){
         ownMonth:true,
         launchDate:y+"-"+m+"-"+d
       });
-      have.add(k);added++;
+      have.set(k,state.transactions[state.transactions.length-1]);added++;
     }
     if(Array.isArray(data.fixas)&&data.fixas.length){
       for(const f of data.fixas){
