@@ -470,7 +470,7 @@ async function pullSync(){
       const k=queueKey(l);
       if(have.has(k)){
         const tx=have.get(k),[dd,mm,yy]=String(l.dataCompetencia).split("/");
-        if(dd&&mm&&yy&&(tx.date!==yy+"-"+mm+"-"+dd||!tx.ownMonth)){tx.date=yy+"-"+mm+"-"+dd;tx.ownMonth=true;added++;}
+        if(dd&&mm&&yy){const nd=yy+"-"+mm+"-"+dd;if(tx.date!==nd||!tx.ownMonth||tx.description!==l.descricao){tx.date=nd;tx.ownMonth=true;tx.description=l.descricao;tx.category=CATS.includes(l.categoria)?l.categoria:tx.category;added++;}}
         continue;
       }
       const[d,m,y]=String(l.dataCompetencia).split("/");
