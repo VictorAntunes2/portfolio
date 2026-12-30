@@ -464,28 +464,19 @@ async function pullSync(){
     const r=await fetch(state.sync.url+sep+"token="+encodeURIComponent(state.sync.token)+"&_="+Date.now(),{signal:ctl.signal,cache:"no-store"});
     const data=await r.json();
     if(!data||!data.ok||!Array.isArray(data.lancamentos)){syncStatus("Erro ao baixar da planilha: "+JSON.stringify(data).slice(0,120));return;}
-    const have=new Map(state.transactions.map(tx=>[queueKey(payloadOf(tx)),tx]));
+    const sheetKeys=new Set(data.lancamentos.map(queueKey));
+    state.transactions=state.transactions.filter(tx=>!sheetKeys.has(queueKey(payloadOf(tx))));
     let added=0;
     for(const l of data.lancamentos){
-      const k=queueKey(l);
-      if(have.has(k)){
-        const tx=have.get(k),[dd,mm,yy]=String(l.dataCompetencia).split("/");
-        if(dd&&mm&&yy){const nd=yy+"-"+mm+"-"+dd;if(tx.date!==nd||!tx.ownMonth||tx.description!==l.descricao){tx.date=nd;tx.ownMonth=true;tx.description=l.descricao;tx.category=CATS.includes(l.categoria)?l.categoria:tx.category;added++;}}
-        continue;
-      }
       const[d,m,y]=String(l.dataCompetencia).split("/");
       if(!d||!m||!y)continue;
       state.transactions.push({
-        id:uid(),
-        description:l.descricao,
+        id:uid(),description:l.descricao,
         category:CATS.includes(l.categoria)?l.categoria:"Outros",
         type:String(l.tipo).toLowerCase()==="receita"?"receita":"despesa",
         amount:Math.round(Number(l.valor)*100),
-        date:y+"-"+m+"-"+d,
-        ownMonth:true,
-        launchDate:y+"-"+m+"-"+d
-      });
-      have.set(k,state.transactions[state.transactions.length-1]);added++;
+        date:y+"-"+m+"-"+d,ownMonth:true,launchDate:y+"-"+m+"-"+d
+      });added++;
     }
     if(Array.isArray(data.fixas)&&data.fixas.length){
       for(const f of data.fixas){
